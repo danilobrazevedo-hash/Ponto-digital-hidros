@@ -1,6 +1,6 @@
 # Ponto Digital – Hidros Consultoria
 
-Aplicativo web para registrar a presença dos membros da Hidros Consultoria (UERJ) nos plantões da sede. O membro toca em **Entrada**, **Saída**, **Entrada c/ Atraso** ou **Falta**, e o registro vai automaticamente para uma planilha do Google.
+Aplicativo web para registrar a presença dos membros da Hidros Consultoria (UERJ) nos plantões da sede. O membro toca em **Entrada**, **Saída**, **RG** ou **Falta**, confirma os dados na tela de conferência, e o registro vai automaticamente para uma planilha do Google.
 
 O app funciona direto no navegador do celular e pode ser instalado na tela inicial, como um aplicativo.
 
@@ -12,10 +12,13 @@ O app funciona direto no navegador do celular e pode ser instalado na tela inici
 flowchart LR
   A["Membro abre o app"] --> B["Escolhe o plantão"]
   B --> C{"Ação"}
-  C -->|"Entrada, Saída ou Atraso"| D{"Está na sede?"}
-  D -->|Sim| E["Registra no aparelho"]
+  C -->|"Entrada, Saída ou RG presencial"| D{"Está na sede?"}
+  C -->|"RG online"| K
+  D -->|Sim| K["Tela de confirmação"]
   D -->|Não| X["Bloqueado"]
-  C -->|Falta| E
+  C -->|"Falta (dia + justificativa)"| K
+  K -->|"Confirmar"| E["Registra no aparelho"]
+  K -->|"Corrigir"| B
   E --> F["Envia ao Google Apps Script"]
   F --> G[("Planilha: Respostas do Aplicativo")]
   F -.->|"falhou"| H["Fila de pendentes e reenvio automático"]
@@ -33,10 +36,10 @@ flowchart LR
 ## Regras do app
 
 ### Identificação
-Na primeira vez, o membro escolhe o nome na lista (ou digita o e-mail institucional). A escolha fica salva só no aparelho dele.
+Na primeira vez, o membro **digita o próprio e-mail institucional**. O app não mostra lista de membros nem e-mails de outras pessoas. Só aceita e-mails do domínio definido em `EMAIL_DOMAIN` (`@hidrosconsultoria.com.br`). O e-mail fica salvo só no aparelho dele, e o nome exibido é deduzido do e-mail (ex.: `danilo.braga@...` → "Danilo Braga").
 
 ### Plantões
-O membro seleciona o bloco do dia. A lista fica na constante `SLOTS` do código.
+O membro seleciona o bloco do dia. A lista fica na constante `SLOTS` do código. A **RG não aparece mais nessa lista**: ela tem um botão próprio (veja abaixo). O plantão escolhido só vem pré-selecionado se foi escolhido no mesmo dia; num dia novo, o membro precisa escolher de novo.
 
 | Bloco | Horário |
 |---|---|
@@ -49,23 +52,52 @@ O membro seleciona o bloco do dia. A lista fica na constante `SLOTS` do código.
 | T3-T4 | 14:20–16:10 |
 | T4-T5 | 15:10–17:00 |
 | T5-T6 | 16:10–18:00 |
-| RG | 18:00–21:00 (reunião geral / evento) |
+
+### Botão RG (Reunião Geral)
+- O botão **RG** (ícone de reunião de equipe) substituiu o antigo botão "Entrada c/ Atraso".
+- Ao tocar no botão, o app pede o **horário da RG de hoje** (início e término, obrigatórios, com término depois do início) e pergunta se a participação é **Presencial** ou **Online**. No mesmo dia, o horário já vem preenchido nas próximas vezes; em outro dia, os campos vêm vazios. Não precisa escolher plantão nem justificativa.
+  - **Presencial:** obrigatoriamente exige estar na sede (GPS conferido na hora). Fora da sede, o registro é bloqueado.
+  - **Online:** pode ser registrado de qualquer lugar, sem GPS.
+- Depois da confirmação, grava na planilha o tipo **Entrada** (coluna G), com o horário e a modalidade na coluna F, por exemplo `RG (18:00 - 20:00 - Online)` ou `RG (18:00 - 20:00 - Presencial)`. É a coluna F que diferencia a RG de uma entrada de plantão. No app, o registro aparece como "Presença RG".
+- A RG **não tem horário fixo** (cada reunião pode ser num horário diferente), por isso o membro informa o horário. **Não há controle de atraso** na RG.
+- Depois do registro, o botão mostra o selo "Feito ✓" naquele dia.
+
+### Confirmação antes de registrar
+Todo registro (Entrada, Entrada c/ Atraso, Saída, Falta e RG) abre primeiro uma **tela de conferência** com plantão e horários, dia, horário do registro, e-mail e justificativa. Nada é gravado nem enviado antes de o membro tocar em **Sim, registrar**. Em **← Corrigir**, o registro é cancelado.
+
+A tela mostra um **aviso em vermelho** quando algo parece errado, por exemplo:
+- Entrada em um plantão que ainda está a mais de 30 min de começar ou que já terminou;
+- Saída antes do início do plantão ou mais de 1 h depois do fim;
+- Saída em plantão diferente da entrada do dia;
+- Entrada ou RG repetida no mesmo dia.
+
+Na RG, a tela não faz nenhum aviso de horário, só avisa se a presença já foi registrada no dia.
 
 ### Tolerância e atraso
 - A tolerância é de **10 minutos** após o início do plantão (`TOLERANCE_MIN`).
 - Se o membro tocar em **Entrada** depois disso, o app não registra direto: pede uma **justificativa oficial** e grava como **Entrada c/ Atraso**.
-- O bloco `RG` não tem controle de tolerância.
+- A **Entrada c/ Atraso** continua existindo, mas não tem mais botão próprio: acontece automaticamente quando a Entrada passa da tolerância.
 
 ### Localização (GPS)
-- Entrada, Saída e Entrada c/ Atraso só funcionam com o membro **dentro de 350 m da sede** (`HQ` e `RADIUS_M`).
-- Fora da sede esses três botões ficam desativados. **Falta** pode ser registrada de qualquer lugar.
-- A posição é atualizada a cada 60 segundos e conferida de novo no instante do registro.
+- Entrada, Saída (e com isso Entrada c/ Atraso) e RG presencial só funcionam com o membro **dentro de 350 m da sede** (`HQ` e `RADIUS_M`).
+- Fora da sede, Entrada e Saída ficam desativadas. **Falta** e **RG online** podem ser registradas de qualquer lugar.
+- **Acompanhamento contínuo:** enquanto o app está aberto, o GPS fica ligado e atualiza a posição sozinho. Isso deixa o sinal "aquecido" e mais preciso na hora do registro. O GPS pausa quando o app vai para segundo plano, para economizar bateria.
+- **Desconto da imprecisão:** dentro de prédios o celular costuma errar a posição. O app desconta a imprecisão informada pelo próprio celular (até `GPS_ACC_MARGIN_MAX`, 150 m). Exemplo: leitura a 420 m com precisão de ±120 m conta como dentro do raio de 350 m.
+- **Várias leituras:** no registro e no botão **GPS ↻**, o app junta leituras por até 15 s (`GPS_SAMPLE_MS`) e fica com a melhor. Usa ao mesmo tempo o GPS e a localização por Wi-Fi/rede, e encerra antes se a leitura já for boa.
+- **Reserva por Wi-Fi/rede:** se o modo de alta precisão falhar seguidamente (comum em ambientes fechados), o acompanhamento passa a usar a localização por Wi-Fi/rede.
+- **Confirmação recente:** se a presença na sede foi confirmada nos últimos 5 minutos (`GPS_GRACE_MIN`), o registro é aceito mesmo que o sinal oscile no instante do toque.
+- A tela mostra a distância e a precisão (±m). As mensagens de erro distinguem permissão negada de sinal fraco.
+- **Se um celular ainda falhar na sede:** ativar o Wi-Fi (mesmo sem conectar), ligar a "localização precisa" (Android: Configurações → Localização; iPhone: Ajustes → Privacidade → Serviços de Localização → navegador/app → Localização Exata), chegar perto de uma janela e tocar em **GPS ↻**.
 - É preciso permitir a localização no navegador, e o site precisa estar em `https` (o GitHub Pages já está).
 
 ### Falta
-Ao tocar em **Falta**, o app mostra primeiro **5 cartões, de segunda a sexta, com a data de cada dia**, ligados ao calendário real. O membro escolhe o dia da falta (dá para navegar para a semana anterior ou a próxima; aos sábados e domingos o app já mostra a semana seguinte). Dias que já têm Falta ou Entrada registrada no aparelho ficam desativados.
+Ao tocar em **Falta**, o app pergunta primeiro se a falta é em um **Plantão** (usa o plantão escolhido na tela inicial) ou na **RG** (não precisa escolher plantão). Há um único botão de Falta para as duas situações. Na falta da RG, a planilha recebe `RG` na coluna F e **Falta** na coluna G.
 
-Depois da escolha do dia, o app pede uma **justificativa oficial** (lista de 15 opções, mais um campo livre opcional). O botão **← Trocar dia** permite voltar. O registro grava o dia escolhido, e a semana e o dia da semana na planilha são calculados a partir dele. Falta pode ser registrada de qualquer lugar.
+Em seguida, o app mostra **5 cartões, de segunda a sexta, com a data de cada dia**, ligados ao calendário real. O membro escolhe o dia da falta (dá para navegar entre as semanas do mês atual; aos sábados e domingos o app mostra a semana seguinte, se ela ainda for do mesmo mês). Dias que já têm Falta ou Entrada registrada no aparelho ficam desativados.
+
+**Somente o mês atual:** a falta só pode ser registrada em dias do mês corrente. Dias do mês anterior aparecem como "Mês anterior" e dias do mês seguinte como "Próximo mês", ambos bloqueados. As setas ‹ e › não navegam para semanas que estão inteiras fora do mês. Exemplo: em dezembro, só dá para marcar falta de 01/12 a 31/12. Se for fim de semana no fim do mês e a semana seguinte já for toda do mês novo, o app mostra a semana atual.
+
+Depois da escolha do dia, o app pede uma **justificativa oficial** (lista de 15 opções, mais um campo livre opcional). O botão **← Trocar dia** permite voltar. Em seguida vem a tela de confirmação. O registro grava o dia escolhido, e a semana e o dia da semana na planilha são calculados a partir dele. Falta pode ser registrada de qualquer lugar.
 
 ### Comprovante e histórico
 - Cada registro gera um **comprovante** com data, hora, plantão, local e um código (hash) de identificação. Ele abre assim que o ponto é registrado, antes de qualquer outra etapa, e também pode ser aberto de novo pela aba Histórico.
@@ -90,10 +122,10 @@ Depois da escolha do dia, o app pede uma **justificativa oficial** (lista de 15 
 | A | Data e hora |
 | B | E-mail |
 | C | Nome. **O script não escreve aqui**: use uma fórmula que relacione o e-mail (coluna B) ao nome do membro |
-| D | Semana do mês com o intervalo, calculada pelo app. Ex.: `3ª Semana (16/11 a 20/11)`. No bloco `RG` grava "Mês Inteiro" |
+| D | Semana do mês com o intervalo, calculada pelo app. Ex.: `3ª Semana (16/11 a 20/11)`. Vale também para a RG (presencial ou online) |
 | E | Dia da semana |
-| F | Horário de plantão com os horários. Ex.: `T5-T6 (16:10 - 18:00)` |
-| G | Tipo: Entrada, Entrada c/ Atraso, Saída ou Falta |
+| F | Horário de plantão com os horários. Ex.: `T5-T6 (16:10 - 18:00)`. Na presença da RG grava `RG (18:00 - 20:00 - Online)` (horário informado + modalidade); na falta da RG, só `RG` |
+| G | Tipo: Entrada, Entrada c/ Atraso, Saída ou Falta. A presença na RG vai como Entrada e a falta na RG como Falta |
 | H | Justificativa de atraso |
 | I | Justificativa de falta |
 | J | Pontuação. **O script não escreve aqui**: use uma fórmula própria |
@@ -116,11 +148,15 @@ const CONFIG = {
   TOKEN: '...',         // tem que ser igual ao TOKEN do Código.gs
   HQ: { lat: -22.9122, lng: -43.2358 },
   RADIUS_M: 350,
-  TOLERANCE_MIN: 10
+  TOLERANCE_MIN: 10,
+  EMAIL_DOMAIN: 'hidrosconsultoria.com.br', // '' aceita qualquer domínio
+  GPS_ACC_MARGIN_MAX: 150, // imprecisão máxima descontada da distância (m)
+  GPS_GRACE_MIN: 5,        // presença confirmada vale por X min
+  GPS_SAMPLE_MS: 15000     // tempo máximo de busca no registro
 };
 ```
 
-A lista de membros (`MEMBERS`), os plantões (`SLOTS`) e as justificativas (`REASONS`) ficam logo abaixo.
+Os plantões (`SLOTS`), o horário da RG (`RG_SLOT`) e as justificativas (`REASONS`) ficam logo abaixo. Não há mais lista de membros no código.
 
 ### No Google Apps Script (`Código.gs`)
 1. Abra a planilha e vá em **Extensões → Apps Script**.
@@ -179,9 +215,9 @@ Sem o manifesto e os ícones, o Chrome cria apenas um atalho com a letra "G" em 
 
 ## Limitações e cuidados
 
-- **O GPS não é à prova de fraude.** A conferência de local acontece no aparelho do membro e pode ser contornada por quem souber. Ela dificulta o registro à distância, mas não o impede por completo. Também só confere a presença na hora do registro, não entre a Entrada e a Saída.
-- **Segurança do repositório.** O `TOKEN` e o endereço do script ficam visíveis no código. Se o repositório for público, qualquer pessoa pode ver essas informações e tentar enviar registros falsos. A lista de e-mails dos membros também fica à vista.
-- **Identificação por escolha.** O membro escolhe o próprio nome na lista, então nada impede alguém de escolher o de outra pessoa.
+- **O GPS não é à prova de fraude.** A conferência de local acontece no aparelho do membro e pode ser contornada por quem souber. Ela dificulta o registro à distância, mas não o impede por completo. Também só confere a presença na hora do registro, não entre a Entrada e a Saída. O desconto da imprecisão torna o raio efetivo maior: com o máximo de 150 m, alguém a até cerca de 500 m da sede, com sinal impreciso, pode ser aceito. Para endurecer, reduza `GPS_ACC_MARGIN_MAX`.
+- **Segurança do repositório.** O `TOKEN` e o endereço do script ficam visíveis no código. Se o repositório for público, qualquer pessoa pode ver essas informações e tentar enviar registros falsos.
+- **Identificação digitada.** O membro digita o próprio e-mail. O app confere só o formato e o domínio, então nada impede alguém de digitar o e-mail de outra pessoa.
 - **Planilha não aparece no app.** O app não mostra link da planilha, porque nem todos os membros têm acesso a ela.
 - **Histórico por aparelho.** O histórico da aba Histórico fica apenas no celular de quem registrou, separado por endereço do app. Desinstalar o app ou limpar os dados do site apaga esse histórico local. A fonte oficial dos dados é a planilha.
 - **iPhone.** O app instalado guarda os dados separados do Safari, então a identificação e a permissão de localização precisam ser feitas de novo dentro do app.
